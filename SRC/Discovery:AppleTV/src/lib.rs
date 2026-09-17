@@ -65,7 +65,7 @@ pub use control::run_control_agent;
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
-use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_publish::Sighting;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::sanitize_segment;
 
@@ -164,15 +164,6 @@ pub fn decode_metadata(md: &str) -> String {
     if out.is_empty() { "-".to_string() } else { out.join(", ") }
 }
 
-
-/// Unix milliseconds. `now_secs` is what the retained `online_since` field
-/// wants; a DeviceRecord stamp is ISO with milliseconds, so it wants this.
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
 
 /// What kind of thing the roles say this is.
 ///
@@ -278,17 +269,39 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     // and they stay; `Server:Discovery:NMOS/bridge` subscribes to
     // `APK.audio/Discovery/+/+` and cannot see them, because `element.rs`
     // classifies `System/Protocols/…` as an agent root on purpose. So this is
-    // an addition, not a replacement: two readers, two shapes, one browse.
-    let mut discovered = Register::new();
+    // an addition, not a replacement: two readers, two shapes, one browse. The
+    // document is presence (PLAN-3318.01), through `apk_plugin_runner::presence`.
+    //
+    // DEPARTURES. mdns-sd resolves a host again only when a record changes, so
+    // presence here is departures-only (`config.ini`): a host goes offline when
+    // the LAST of its services is removed. A removal carries only the instance's
+    // full name, so `services` maps each one back to the host that resolved it,
+    // and `reported` is the id presence was told for that host (older ones are
+    // retired as the MAC becomes known).
+    let mut services: HashMap<String, String> = HashMap::new();
+    let mut reported: HashMap<String, BTreeSet<String>> = HashMap::new();
 
     while let Ok((role, event)) = rx.recv() {
-        let ServiceEvent::ServiceResolved(info) = event else {
-            continue;
+        let info = match event {
+            ServiceEvent::ServiceResolved(info) => info,
+            ServiceEvent::ServiceRemoved(_, fullname) => {
+                if let Some(host) = services.remove(&fullname) {
+                    if !services.values().any(|h| *h == host) {
+                        println!("   👋 [APPLETV] {host} stopped advertising");
+                        for id in reported.remove(&host).unwrap_or_default() {
+                            apk_plugin_runner::presence::gone(&id);
+                        }
+                    }
+                }
+                continue;
+            }
+            _ => continue,
         };
         let host = info.get_hostname().trim_end_matches('.').to_string();
         if host.is_empty() {
             continue;
         }
+        services.insert(info.get_fullname().to_string(), host.clone());
 
         let entry = devices.entry(host.clone()).or_default();
         entry.roles.insert(role.clone());
@@ -423,7 +436,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 value.into_bytes(),
             );
         }
-        // And the same sighting as a DeviceRecord, for the registry side.
+        // And the same sighting as presence, for the registry side.
         //
         // IDENTITY IS THE MAC, THEN THE HOSTNAME — never the friendly name and
         // never the IP. The comment above this block spends a paragraph on why
@@ -463,18 +476,17 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 d.addresses.iter().cloned().collect::<Vec<_>>().join(", ")
             ));
         }
-        match discovered.observe(&sighting, now_ms()) {
-            Ok(Some(publication)) => {
-                let _ = mqtt_client.publish(
-                    publication.topic,
-                    rumqttc::QoS::AtLeastOnce,
-                    true,
-                    publication.payload.into_bytes(),
-                );
-            }
-            Ok(None) => {}
-            Err(e) => eprintln!("   ⚠️  [APPLETV] {name} not published as a DeviceRecord: {e}"),
+        apk_plugin_runner::presence::seen(&sighting, Some(&prefix));
+        // One host, one document: once the MAC is known the hostname id it
+        // was said under first is retired, not left online for ever. The
+        // addresses only accumulate, so the id moves once and never back.
+        let id = sighting.device_id();
+        let ids = reported.entry(host.clone()).or_default();
+        for old in ids.iter().filter(|old| **old != id) {
+            apk_plugin_runner::presence::retire(old, &sighting);
         }
+        ids.clear();
+        ids.insert(id);
 
         // Only when it is news. The roles accumulate as the five services
         // resolve, so the first few announcements ARE news and print; the
