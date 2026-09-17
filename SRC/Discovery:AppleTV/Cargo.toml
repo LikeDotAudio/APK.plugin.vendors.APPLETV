@@ -1,0 +1,15 @@
+[package]
+name = "apkaudio-appletv"
+version = "0.1.0"
+edition.workspace = true
+workspace = "../../../APK:plugins:Build/SRC"
+
+[dependencies]
+# The container entry point in src/bin/apk-appletv.rs (PLAN-3316.01).
+apk-plugin-runner = { path = "../../../APK:plugins:Build/SRC/RUNNER" }
+apkaudio-contracts = { path = "../../../APK:BareMetal/SRC/contracts/rust" }
+mdns-sd = "0.20"
+rumqttc = "0.24"
+
+# The MAC a SLAAC address was built from, and who IEEE gave that block to.
+apkaudio-maclookup = { path = "../../../APK:lib:MAC_LOOKUP/SRC" }
