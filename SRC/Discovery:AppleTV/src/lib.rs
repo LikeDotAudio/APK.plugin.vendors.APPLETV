@@ -82,6 +82,27 @@ const APPLE_SERVICES: [(&str, &str); 8] = [
     ("_sleep-proxy._udp.local.", "sleep-proxy"),
 ];
 
+/// How often the whole known picture is restated.
+///
+/// Nothing this agent publishes is kept, so this is not a refresh of a stored
+/// value — between mDNS events it is the only reason a device is on the bus.
+const RESTATE: Duration = Duration::from_secs(30);
+
+/// Every publish this agent makes: at most once, never retained, never stored.
+///
+/// The one combination MQTT offers that the broker neither stores on the topic,
+/// nor queues for an absent subscriber, nor writes to its persistence file.
+fn say(mqtt_client: &rumqttc::Client, topic: impl Into<String>, payload: impl Into<Vec<u8>>) {
+    let _ = mqtt_client.publish(topic.into(), rumqttc::QoS::AtMostOnce, false, payload.into());
+}
+
+/// Say every known field again, from values already in hand.
+fn restate(mqtt_client: &rumqttc::Client, published: &HashMap<String, String>) {
+    for (topic, value) in published {
+        say(mqtt_client, topic.clone(), value.clone().into_bytes());
+    }
+}
+
 const DEVICE_KEYS: [&str; 15] = [
     "device",
     "model",
@@ -281,7 +302,24 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut services: HashMap<String, String> = HashMap::new();
     let mut reported: HashMap<String, BTreeSet<String>> = HashMap::new();
 
-    while let Ok((role, event)) = rx.recv() {
+    // The restate clock. Unkept, publishing nothing between mDNS events means
+    // being invisible rather than being unchanged.
+    let mut last_restate = std::time::Instant::now();
+
+    loop {
+        let received = match rx.recv_timeout(RESTATE) {
+            Ok(v) => Some(v),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+
+        if last_restate.elapsed() >= RESTATE {
+            last_restate = std::time::Instant::now();
+            restate(&mqtt_client, &published);
+        }
+
+        let Some((role, event)) = received else { continue };
+
         let info = match event {
             ServiceEvent::ServiceResolved(info) => info,
             ServiceEvent::ServiceRemoved(_, fullname) => {
@@ -401,40 +439,32 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         // person saw was not a device, it was a name the device had passed
         // through on its way to being identified.
         //
-        // And retract what the old key wrote. Only names THIS host answered to
-        // are cleared, and only once per run: an empty retained payload is how
-        // MQTT deletes, and deleting a topic on a guess would take a real device
-        // off the table.
+        // And drop what the old key wrote. Unkept, there is no retained payload
+        // to delete — a stale alias leaves the bus by falling out of the
+        // restate register, which is also why this no longer has to be careful
+        // about deleting a topic on a guess. Still once per run, and still only
+        // for names THIS host answered to, so the log stays readable.
         for alias in d.aliases.iter() {
             let stale = sanitize_segment(alias);
             if stale == key || !cleared.insert(stale.clone()) {
                 continue;
             }
             let stale_prefix = format!("APK.audio/System/Protocols/appletv/Device/{stale}");
-            println!("   🧹 [APPLETV] clearing the row {name} used to be filed under: {stale}");
-            for key_name in DEVICE_KEYS {
-                let _ = mqtt_client.publish(
-                    format!("{stale_prefix}/{key_name}"),
-                    rumqttc::QoS::AtLeastOnce,
-                    true,
-                    Vec::new(),
-                );
-            }
+            println!("   🧹 [APPLETV] dropping the row {name} used to be filed under: {stale}");
+            published.retain(|topic, _| !topic.starts_with(&stale_prefix));
         }
+        // EVERY field, EVERY resolution — and again on the restate timer. The
+        // dedupe that used to live here was free only while the broker held the
+        // last copy; unkept, a skipped write is a value no later subscriber can
+        // ever see. `wrote` now counts what is NEWS, for the log line only.
         let mut wrote = 0usize;
         for (field, value) in DEVICE_KEYS.iter().zip(values) {
             let topic = format!("{prefix}/{field}");
-            if published.get(&topic).is_some_and(|prev| *prev == value) {
-                continue;
+            if published.get(&topic).is_none_or(|prev| *prev != value) {
+                wrote += 1;
             }
             published.insert(topic.clone(), value.clone());
-            wrote += 1;
-            let _ = mqtt_client.publish(
-                topic,
-                rumqttc::QoS::AtLeastOnce,
-                true,
-                value.into_bytes(),
-            );
+            say(&mqtt_client, topic, value.into_bytes());
         }
         // And the same sighting as presence, for the registry side.
         //
@@ -505,6 +535,39 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The unkept policy, enforced rather than merely documented.
+    ///
+    /// Every publish in this agent goes through `say`, the single place the QoS
+    /// and retain flags are chosen. Most other agents in this tree publish
+    /// retained at QoS 1, so reaching for the client directly is the natural
+    /// thing for a later edit to do — and one such call would put a device announcement
+    /// back into the broker's store, where it keeps answering after the thing
+    /// it describes has left the network. Checked at the source rather than
+    /// left to review.
+    ///
+    /// The needles are assembled at runtime: spelled out literally they would
+    /// appear in this test and match themselves.
+    #[test]
+    fn nothing_this_agent_publishes_is_kept() {
+        let source = include_str!("lib.rs");
+        let call = format!(".{}(", "publish");
+        assert_eq!(
+            source.matches(&call).count(),
+            1,
+            "every publish must go through say(); found a direct client call"
+        );
+
+        let unkept = format!("QoS::At{}Once, false", "Most");
+        assert!(source.contains(&unkept), "say() must publish QoS 0, not retained");
+
+        for kept in [format!("At{}Once", "Least"), format!("Exactly{}", "Once")] {
+            assert!(
+                !source.contains(&kept),
+                "{kept} would queue this agent's messages for absent subscribers"
+            );
+        }
+    }
 
     #[test]
     fn decodes_the_model_on_this_network() {
