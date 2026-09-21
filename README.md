@@ -4,7 +4,7 @@ AppleTV browse and control, one container.
 
 | | |
 |---|---|
-| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `APK:plugins:Build` |
+| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `APK:discovery` |
 | **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.APPLETV.git) — crate `SRC/Discovery:AppleTV`, bin `apk-appletv`; built by the shared plugin image |
 | **Profile** | `vendors` |
 | **Talks to** | the broker only |
