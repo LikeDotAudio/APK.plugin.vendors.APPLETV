@@ -4,7 +4,7 @@ Is `PLUGIN.APPLETV` deployed? Written by `.apk.scripts/smoke.py` from the module
 
 ← [Wiki home](../README.md)
 
-**✅ PASS** — 2/2 checks, since 2026-10-30 12:50 EDT
+**✅ PASS** — 2/2 checks, since 2026-10-30 12:51 EDT
 
 | Check | Target | Result | Detail |
 |---|---|---|---|
@@ -13,4 +13,4 @@ Is `PLUGIN.APPLETV` deployed? Written by `.apk.scripts/smoke.py` from the module
 
 Re-run: `python3 .apk.scripts/smoke.py PODS/POD.THICK/PLUGINS/PLUGIN.APPLETV`
 
-<!-- smoke:sig 78ef4de562a5 since 2026-10-30 12:50 EDT -->
+<!-- smoke:sig b9c6b3b9507e since 2026-10-30 12:51 EDT -->
