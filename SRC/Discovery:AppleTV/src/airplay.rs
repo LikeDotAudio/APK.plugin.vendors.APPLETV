@@ -56,6 +56,18 @@ pub enum Outcome {
     PairingRequired,
     /// The receiver answered, and said no.
     Refused(u16),
+    /// Un-mute with no remembered level: nothing was sent.
+    NoLevelToRestore,
+}
+
+/// The level a mute or un-mute sends: 0.0 to mute; to un-mute, the remembered
+/// level, never a made-up one.
+pub fn mute_level(muted: bool, restore: Option<f32>) -> Option<f32> {
+    if muted {
+        Some(0.0)
+    } else {
+        restore.map(|l| l.clamp(0.0, 1.0))
+    }
 }
 
 /// One AirPlay receiver, addressed by where discovery said it is.
@@ -95,9 +107,17 @@ impl Receiver {
         self.post(&format!("/volume?volume={level:.4}"))
     }
 
-    /// Mute is not its own verb either — it is the bottom of the range.
-    pub fn muted(&self, muted: bool) -> std::io::Result<Outcome> {
-        self.volume(if muted { 0.0 } else { 1.0 })
+    /// Mute is not its own verb either — it is the bottom of the range, and
+    /// un-mute is a return to a level. `restore` is the level to return to,
+    /// which only the caller knows (the receiver has no "previous level");
+    /// with none known, un-mute sends nothing and says so, rather than
+    /// guessing — guessing 1.0 is what jumped receivers to full volume.
+    /// LOOSE-discovery-appletv-airplay-99.
+    pub fn muted(&self, muted: bool, restore: Option<f32>) -> std::io::Result<Outcome> {
+        match mute_level(muted, restore) {
+            Some(level) => self.volume(level),
+            None => Ok(Outcome::NoLevelToRestore),
+        }
     }
 
     /// Whether this receiver will take commands at all.
@@ -200,6 +220,17 @@ mod tests {
         // scientific notation from a small float is not one either.
         assert_eq!(format!("/rate?value={:.6}", 1.0_f32), "/rate?value=1.000000");
         assert_eq!(format!("/rate?value={:.6}", 0.0_f32), "/rate?value=0.000000");
+    }
+
+    #[test]
+    fn un_mute_returns_to_the_remembered_level_and_never_to_full() {
+        assert_eq!(mute_level(true, Some(0.4)), Some(0.0));
+        assert_eq!(mute_level(false, Some(0.4)), Some(0.4));
+        // No level known: nothing is sent. 1.0 here was the defect.
+        assert_eq!(mute_level(false, None), None);
+        // A receiver that is not reachable is never contacted for that case.
+        let r = Receiver::new("192.0.2.1", 1);
+        assert_eq!(r.muted(false, None).unwrap(), Outcome::NoLevelToRestore);
     }
 
     #[test]

@@ -30,6 +30,9 @@ const TOPIC_ROOT: &str = "APK.audio/System/Protocols/appletv/Device/";
 #[derive(Clone, Debug, Default)]
 struct Endpoint {
     address: String,
+    /// The last level a `Volume` command set, as a unit float — what un-mute
+    /// returns to. The console's fader is retained, so it arrives on connect.
+    level: Option<f32>,
 }
 
 /// Blocking control loop — run this on a dedicated thread.
@@ -149,9 +152,17 @@ fn handle_control(
         return;
     }
 
-    let address = {
-        let b = book.lock().unwrap_or_else(|e| e.into_inner());
-        b.get(device).map(|e| e.address.clone())
+    let (address, remembered) = {
+        let mut b = book.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = b.entry(device.to_string()).or_default();
+        // Remembered before the address check: a retained fader that lands
+        // before discovery has found the device is still the level to restore.
+        if verb == "Volume" {
+            if let Some(v) = value.number {
+                entry.level = Some(((v / 100.0) as f32).clamp(0.0, 1.0));
+            }
+        }
+        (Some(entry.address.clone()), entry.level)
     };
     let Some(address) = address.filter(|a| !a.is_empty()) else {
         println!("⚠️  [ATV-CTL] {device} has no address yet — {verb} dropped");
@@ -164,7 +175,7 @@ fn handle_control(
             .number
             .map(|v| receiver.volume((v / 100.0) as f32))
             .unwrap_or(Ok(Outcome::Done)),
-        "Mute" => receiver.muted(value.truthy),
+        "Mute" => receiver.muted(value.truthy, remembered),
         "Play" => receiver.rate(1.0),
         "Pause" => receiver.rate(0.0),
         "Stop" => receiver.stop(),
@@ -188,6 +199,9 @@ fn handle_control(
     };
 
     match outcome {
+        Ok(Outcome::NoLevelToRestore) => {
+            println!("⚠️  [ATV-CTL] {device}: un-mute with no level known yet — move the fader; nothing sent");
+        }
         Ok(Outcome::Done) => report(client, device, "yes"),
         Ok(Outcome::PairingRequired) => {
             println!("⚠️  [ATV-CTL] {device} requires pairing — {verb} refused");

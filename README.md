@@ -65,7 +65,7 @@ The control agent subscribes to `APK.audio/System/Protocols/appletv/Device/#`:
 | Verb | AirPlay request |
 |---|---|
 | `Volume` (0–100) | `POST /volume?volume=<0.0–1.0>` |
-| `Mute` | `POST /volume?volume=0.0`; un-mute sends `1.0` (full level — the previous level is not remembered) |
+| `Mute` | `POST /volume?volume=0.0`; un-mute returns to the last level a `Volume` command set (the console's retained fader arrives on connect); with no level known it sends nothing and logs it |
 | `Play` / `Pause` | `POST /rate?value=1.0` / `0.0` |
 | `Stop` | `POST /stop` |
 | `PairBegin` / `PairFinish` | `GET /playback-info` only, to report where the device stands — pairing is **not** implemented |
@@ -155,7 +155,7 @@ Normally it starts with the other plugins, by node role — see
 The self test (`src/self_test.rs`, module `appletv`) checks, without a socket:
 the self-test topics build, `config.ini` still names the module, `AppleTV14,1`
 decodes to a name, an unknown model passes through, and the `cn`/`md` lists
-decode. Last checked 2026-10-30: `cargo test -p apkaudio-appletv` — 15 passed.
+decode. Last checked 2026-10-30: `cargo test -p apkaudio-appletv` — 16 passed.
 
 ## Philosophy
 
