@@ -19,6 +19,13 @@ services:
       file: "../../../DISCOVERY.Engine/Docker/plugin-base.yml"
       service: plugin-host
     container_name: Plugin-APPLETV
+    # WHAT THIS IS, said by the container itself (PLAN-3409.01): DockTor reads
+    # these with docker inspect, so its purpose and endpoint panes keep no list.
+    labels:
+      audio.apk.purpose: "AppleTV browse and control"
+      audio.apk.purpose.what: "apk-appletv: finds AppleTVs on the LAN and controls them -- browse and control in one process -- publishing to the broker only."
+      audio.apk.purpose.why: "One process on purpose -- two would be two publishers on one retained tree. Without it the AppleTVs in the room are absent from the bus."
+      audio.apk.endpoint.1: "copy tcp://127.0.0.1:7000 AirPlay RTSP socket"
     command: ["apk-appletv"]
     profiles: [vendors]
 
