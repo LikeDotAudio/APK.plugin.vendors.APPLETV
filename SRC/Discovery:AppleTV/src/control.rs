@@ -162,7 +162,9 @@ fn handle_control(
                 entry.level = Some(((v / 100.0) as f32).clamp(0.0, 1.0));
             }
         }
-        (Some(entry.address.clone()), entry.level)
+        // The browse agent's own resolution first (same process, no wait for
+        // the 30 s restate); the address learned off the bus second.
+        (crate::address_of(device).or(Some(entry.address.clone())), entry.level)
     };
     let Some(address) = address.filter(|a| !a.is_empty()) else {
         println!("⚠️  [ATV-CTL] {device} has no address yet — {verb} dropped");

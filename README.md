@@ -155,7 +155,7 @@ Normally it starts with the other plugins, by node role — see
 The self test (`src/self_test.rs`, module `appletv`) checks, without a socket:
 the self-test topics build, `config.ini` still names the module, `AppleTV14,1`
 decodes to a name, an unknown model passes through, and the `cn`/`md` lists
-decode. Last checked 2026-10-30: `cargo test -p apkaudio-appletv` — 16 passed.
+decode. Last checked 2026-10-30: `cargo test -p apkaudio-appletv` — 17 passed.
 
 ## Philosophy
 

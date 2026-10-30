@@ -227,6 +227,26 @@ struct Device {
     aliases: BTreeSet<String>,
 }
 
+/// The address each identified device was last resolved at, keyed like its
+/// topics (`<host>`), written by the browse agent and read by the control
+/// agent in the same process (`apk-appletv`). The `addresses` topic is
+/// unretained and restated every 30 s, so a control agent that learned only
+/// from the bus could wait that long after a restart for an endpoint.
+/// LOOSE-chromecast-discovery-chromecast (the AppleTV half).
+fn addresses() -> &'static std::sync::Mutex<HashMap<String, String>> {
+    static BOOK: std::sync::OnceLock<std::sync::Mutex<HashMap<String, String>>> = std::sync::OnceLock::new();
+    BOOK.get_or_init(Default::default)
+}
+
+pub(crate) fn remember_address(device: &str, address: &str) {
+    addresses().lock().unwrap_or_else(|e| e.into_inner()).insert(device.to_string(), address.to_string());
+}
+
+/// Where the browse agent last resolved `device`.
+pub(crate) fn address_of(device: &str) -> Option<String> {
+    addresses().lock().unwrap_or_else(|e| e.into_inner()).get(device).cloned()
+}
+
 /// Blocking browse loop — run on a dedicated thread.
 pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut opts = rumqttc::MqttOptions::new("apkaudio-appletv", mqtt_host, mqtt_port);
@@ -396,6 +416,9 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         // while the device is being discovered.
         let key = sanitize_segment(&host);
         let prefix = format!("APK.audio/System/Protocols/appletv/Device/{key}");
+        if let Some(first) = d.addresses.iter().next() {
+            remember_address(&key, first);
+        }
 
         let values = [
             name.clone(),
@@ -535,6 +558,13 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_resolved_address_is_in_hand_for_control_at_once() {
+        assert_eq!(address_of("living-room-test.local"), None);
+        remember_address("living-room-test.local", "192.0.2.9");
+        assert_eq!(address_of("living-room-test.local").as_deref(), Some("192.0.2.9"));
+    }
 
     /// The unkept policy, enforced rather than merely documented.
     ///
