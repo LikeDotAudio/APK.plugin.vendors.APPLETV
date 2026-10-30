@@ -140,7 +140,7 @@ default `127.0.0.1`), `MQTT_PORT` (default `1883`), `APK_MQTT_USERNAME`,
 `SRC/Discovery:AppleTV/gui/manifest.json` declares the `appletv` family (tab
 `8_Apple_TV`, tree `7_Device_Consoles`); its panel template is
 `gui/appletv/appletv.json`. The orchestrator merges every crate's manifest into
-one table, so the family is declared only here.
+one table, so the family is declared only here. Each Apple TV presents its own panel (PLAN-3413.01): `apk-appletv.rs` names `panels = [appletv]`, so apk-plugin-runner binds the template to every Apple TV under `…/appletv/Device/<host>` (`device_depth: 1`) and keeps it retained at `APK.audio/System/Gui/Panels/appletv-<host>`, emptied when `last_online` says offline or after `panels_expire_after_s` (120 s) of silence. The "Online since" field reads `online_since`.
 
 ## Build, run, test
 

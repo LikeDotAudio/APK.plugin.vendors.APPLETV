@@ -6,6 +6,7 @@
   },
   "appletv": {
     "tab": "8_Apple_TV",
-    "tree": "7_Device_Consoles"
+    "tree": "7_Device_Consoles",
+    "device_depth": 1
   }
 }
