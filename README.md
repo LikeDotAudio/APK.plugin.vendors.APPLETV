@@ -11,6 +11,8 @@ AppleTV browse and control, one container.
 | **Talks to** | the broker; mDNS on the LAN (browse only); each receiver's AirPlay HTTP port **7000** when a console sends a command |
 | **Module token** | `appletv` — the `[appletv]` section of `config.ini`, the `{proto}` in `APK.audio/System/Protocols/{proto}/…` |
 
+**Wiki:** [Documentation/README.md](Documentation/README.md) — principles (with the code that keeps each), architecture, delivery.
+
 ## What runs
 
 `src/bin/apk-appletv.rs` is one line: `apk_plugin_runner::main!(token = "appletv", …, run = [run_browse_agent, run_control_agent])`.
@@ -56,9 +58,10 @@ lists; the `ft` feature bitmask is published raw.
 
 The control agent subscribes to `APK.audio/System/Protocols/appletv/Device/#`:
 
-* `{host}/addresses` — the first address becomes that device's AirPlay endpoint.
-  Because `addresses` is unkept, a freshly started control agent learns an
-  endpoint at the next 30 s restate.
+* `{host}/addresses` — the first address becomes that device's AirPlay endpoint,
+  as a fallback: the browse agent in the same process hands the control agent
+  each resolved address directly (`remember_address` / `address_of`), so a press
+  does not wait for the 30 s restate of this unkept topic.
 * `{host}/Control/<Verb>` (`topics::DEVICE_CONTROL_LEAF`) — payload is a number,
   `true`/`on`, or the console's `{"value": …}` envelope.
 
