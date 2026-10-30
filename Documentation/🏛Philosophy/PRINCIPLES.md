@@ -22,5 +22,5 @@ The rules this plugin keeps, each pointed at the code that keeps it. Ecosystem r
 
 - **Current tvOS refuses every control verb.** AirPlay's HTTP surface needs a HomeKit pairing (SRP6a + Curve25519 + ChaCha20-Poly1305) that is not implemented; such devices read `pairing required` (`src/airplay.rs` header).
 - **Navigation keys have nowhere to go.** `Next`, `Menu`, the arrows and `Select` live behind MediaRemote, which is inside that pairing; they are reported, not sent (`src/control.rs`).
-- **Neither agent calls `apk_plugin_runner::tick()`**, so a wedged browse loop that does not return is not caught by the stall watchdog.
+- **One tick for two agents.** Browse and control both call `apk_plugin_runner::tick()` each pass, but the runner keeps one process-wide clock (`LAST_TICK` in `DISCOVERY.Engine/SRC/RUNNER/src/lib.rs`), so one agent wedged while the other keeps ticking is not caught by the stall watchdog.
 - **The `paired` leaf is retained** while every discovery leaf is not: a device that leaves keeps its last `paired` value on the broker.
