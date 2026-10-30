@@ -4,15 +4,84 @@ AppleTV browse and control, one container.
 
 | | |
 |---|---|
-| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `APK:discovery` |
-| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.APPLETV.git) — crate `SRC/Discovery:AppleTV`, bin `apk-appletv`; built by the shared plugin image |
+| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it `extends:` the `plugin-host` service in `PODS/POD.THICK/DISCOVERY.Engine/Docker/plugin-base.yml` and runs one binary from the shared `apk-plugins:local` image (target `plugins` of `DISCOVERY.Engine/Docker/Dockerfile`) |
+| **Container** | `Plugin-APPLETV`, compose project `apk-audio`, `network_mode: host` (mDNS needs the LAN) |
+| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.APPLETV.git) — crate `apkaudio-appletv` in `SRC/Discovery:AppleTV`, bin `apk-appletv`; a member of the `DISCOVERY.Engine/SRC` Cargo workspace |
 | **Profile** | `vendors` |
-| **Talks to** | the broker only |
+| **Talks to** | the broker; mDNS on the LAN (browse only); each receiver's AirPlay HTTP port **7000** when a console sends a command |
+| **Module token** | `appletv` — the `[appletv]` section of `config.ini`, the `{proto}` in `APK.audio/System/Protocols/{proto}/…` |
 
-Two threads in `workers/discovery.rs`. Browse and control in ONE process: two copies would be two publishers on one retained tree. Moved into its own container by PLAN-3316.01.
+## What runs
 
+`src/bin/apk-appletv.rs` is one line: `apk_plugin_runner::main!(token = "appletv", …, run = [run_browse_agent, run_control_agent])`.
+The runner (`DISCOVERY.Engine/SRC/RUNNER`) owns the broker connection, the
+retained config, the last will, the telemetry tick, the self test and the
+watchdog; it starts the two agents below on their own threads and exits the
+process non-zero if either returns or panics, so Docker restarts it.
 
-## Nothing this agent publishes is kept
+Browse and control live in ONE process on purpose: two copies would be two
+publishers on one tree (PLAN-3316.01).
+
+| Agent | File | Does |
+|---|---|---|
+| `run_browse_agent` | `src/lib.rs` | browses eight mDNS service types, joins them by **hostname** into one row per device, decodes the `_raop` TXT |
+| `run_control_agent` | `src/control.rs` + `src/airplay.rs` | turns console `Control/<Verb>` writes into AirPlay HTTP requests, and reports whether the receiver obeyed |
+
+### Services browsed (`APPLE_SERVICES`, `src/lib.rs`)
+
+`_airplay._tcp`, `_raop._tcp`, `_homekit._tcp`, `_hap._tcp`,
+`_companion-link._tcp`, `_mediaremotetv._tcp`, `_touch-able._tcp`,
+`_sleep-proxy._udp`. A host is published only once an *identifying* role has
+resolved (airplay, airplay-audio, homekit, homekit-hap, media-remote):
+`_sleep-proxy` alone is a Bonjour feature a router can offer, not an Apple TV.
+
+## What it publishes
+
+| Topic | Kept? | Written by |
+|---|---|---|
+| `APK.audio/System/Protocols/appletv/Device/{host}/{field}` — `device`, `model`, `model_id`, `os_version`, `airplay_version`, `roles`, `audio_codecs`, `metadata`, `features_raw`, `addresses`, `mac`, `vendor`, `status`, `last_online`, `online_since` | **no** — QoS 0, retain clear, restated every 30 s | browse agent (`say`) |
+| `APK.audio/System/Protocols/appletv/Device/{host}/paired` — `yes` / `pairing required` / `refused (<code>)` / `unreachable` / `needs MediaRemote pairing` | retained, QoS 1 | control agent (`report`) |
+| `APK.audio/Discovery/appletv/{deviceId}` presence document, and `presence_topic` + identity leaves beside the device | retained | `apk_plugin_runner::presence` |
+| `APK.audio/System/Protocols/appletv/config`, `/status`, `/host`, `incoming/api`, `incoming/state`, `incoming/telemetry`, `outgoing/selftest` | as the runner sets them | `apk-plugin-runner` |
+
+`{host}` is the mDNS hostname run through `sanitize_segment`. `deviceId` is the
+MAC (recovered from a SLAAC IPv6 address by `apkaudio-maclookup`) when there is
+one, else the hostname — never the friendly name and never the IP.
+
+The model id (`am`) is decoded to a marketing name only where the mapping is
+unambiguous (`decode_model`); `cn` and `md` are decoded to codec and metadata
+lists; the `ft` feature bitmask is published raw.
+
+## What it listens to
+
+The control agent subscribes to `APK.audio/System/Protocols/appletv/Device/#`:
+
+* `{host}/addresses` — the first address becomes that device's AirPlay endpoint.
+  Because `addresses` is unkept, a freshly started control agent learns an
+  endpoint at the next 30 s restate.
+* `{host}/Control/<Verb>` (`topics::DEVICE_CONTROL_LEAF`) — payload is a number,
+  `true`/`on`, or the console's `{"value": …}` envelope.
+
+| Verb | AirPlay request |
+|---|---|
+| `Volume` (0–100) | `POST /volume?volume=<0.0–1.0>` |
+| `Mute` | `POST /volume?volume=0.0`; un-mute sends `1.0` (full level — the previous level is not remembered) |
+| `Play` / `Pause` | `POST /rate?value=1.0` / `0.0` |
+| `Stop` | `POST /stop` |
+| `PairBegin` / `PairFinish` | `GET /playback-info` only, to report where the device stands — pairing is **not** implemented |
+| `Next`, `Previous`, `Menu`, `Home`, `Select`, `Up`, `Down`, `Left`, `Right` | not sent; `paired` reads `needs MediaRemote pairing` |
+
+`Volume` and `Mute` are levels and are obeyed however they arrive; every other
+verb is a press and is obeyed only when live (not retained) and truthy, so a
+retained payload cannot replay a press at every reconnect.
+
+**Reach, stated plainly:** a receiver with no pairing requirement (AirPlay
+speakers, older Apple TVs, "Require Password" off) is driven. A current tvOS
+refuses at the transport — it wants a HomeKit-style SRP6a + Curve25519 +
+ChaCha20-Poly1305 pairing that is not written here — and the refusal is shown
+on `paired` instead of a button that silently does nothing.
+
+## Nothing the browse agent publishes is kept
 
 Every discovery topic goes out at **QoS 0 with the retain flag clear** — the one
 combination MQTT offers that the broker neither stores on the topic, nor queues
@@ -20,20 +89,21 @@ for an absent subscriber, nor writes to its persistence file. A discovery
 announcement describes what is on the network *now*; retained, it goes on
 describing a device that has left the network, and the agent that would correct it need not be running.
 
-**Stopping is the retraction.** The empty-retained-payload deletes this agent
-used to publish are gone — there is nothing left to delete.
+**Stopping is the retraction.** There is no empty-retained-payload delete in
+the crate — there is nothing left to delete.
 
 ### The restate timer is load-bearing
 
 mDNS resolution is an *event*, not a schedule. Publishing only on that event would put the picture on the bus once
 and leave it invisible to every subscriber that connected afterwards. So the
-full set is restated every **30s** from values already in hand, and the dedupe
-that used to skip unchanged attributes is gone: skipping a write is free only
-while the broker is holding the last copy of it.
+full set is restated every **30 s** (`RESTATE`) from values already in hand,
+and every field is written on every resolution: skipping a write is free only
+while the broker is holding the last copy of it. The "is this news" comparison
+left in the loop only decides whether to print a log line.
 
 | | |
 |---|---|
-| A fresh subscriber | has the full picture within 30s |
+| A fresh subscriber | has the full picture within 30 s |
 | A device that leaves | stops being restated; nothing to clear |
 | While the agent is down | the tree is **empty** |
 
@@ -41,10 +111,81 @@ Presence (`Discovery/appletv/{id}`) and the `config.ini` publication stay
 retained: both belong to `apk-plugin-runner`, are shared with every plugin, and
 presence is what says a device has *gone* rather than merely gone quiet.
 
-`nothing_this_agent_publishes_is_kept` enforces this at the source — one publish
-call in the crate, and it is `say`.
+The test `nothing_this_agent_publishes_is_kept` (`src/lib.rs`) enforces this at
+the source — one publish call in `lib.rs`, and it is `say`.
 
 The pairing state in `control.rs` (`{device}/paired`) is **not** covered and stays retained: it is control state, not a discovery announcement, and a console opened an hour from now must be told the device needs pairing without pressing a button to find out.
+
+## Configuration — `SRC/Discovery:AppleTV/config.ini`
+
+Compiled into the binary (`include_str!`); `APK_PLUGIN_CONFIG=<file>` overrides
+it at run time. Published retained at `APK.audio/System/Protocols/appletv/config`.
+
+| Key | Value | Read by |
+|---|---|---|
+| `enabled` | `true` | the runner's config publication |
+| `domain` | `local.` | published only; the browse list in `lib.rs` is fixed to `.local.` |
+| `presence_protocols` | `appletv` | `apk_plugin_runner::presence` |
+| `presence_inactive_after_s` | `0` — departures only: mdns-sd re-resolves a host only when a record changes, and a host goes offline when the last of its services is removed | `apk_plugin_runner::presence` |
+
+Environment (from `plugin-base.yml`): `MQTT_HOST` (`APK_BAREMETAL_MQTT_HOST`,
+default `127.0.0.1`), `MQTT_PORT` (default `1883`), `APK_MQTT_USERNAME`,
+`APK_MQTT_PASSWORD`, `APK_NODE`, `APK_IMAGE_REV`.
+
+## Console
+
+`SRC/Discovery:AppleTV/gui/manifest.json` declares the `appletv` family (tab
+`8_Apple_TV`, tree `7_Device_Consoles`); its panel template is
+`gui/appletv/appletv.json`. The orchestrator merges every crate's manifest into
+one table, so the family is declared only here.
+
+## Build, run, test
+
+```sh
+# tests (from the workspace root)
+cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-appletv
+
+# the container, on its own
+COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.APPLETV/Docker/docker-compose.yml' up -d --build
+```
+
+Normally it starts with the other plugins, by node role — see
+`PODS/POD.THICK/DISCOVERY.Engine/Docker/docker-compose.yml`.
+
+The self test (`src/self_test.rs`, module `appletv`) checks, without a socket:
+the self-test topics build, `config.ini` still names the module, `AppleTV14,1`
+decodes to a name, an unknown model passes through, and the `cn`/`md` lists
+decode. Last checked 2026-10-30: `cargo test -p apkaudio-appletv` — 15 passed.
+
+## Philosophy
+
+What this code actually does, and where it does it.
+
+* **One device, many roles, one row.** Eight mDNS services are joined on the
+  hostname into one device with a `roles` column, never one row per service —
+  `run_browse_agent`, `src/lib.rs`.
+* **Identity is hardware, not a name or an address.** Topics are keyed on the
+  hostname because the friendly name changes while services resolve; the
+  presence `deviceId` is the MAC first, hostname second, never the IP —
+  `src/lib.rs` (the `sanitize_segment(&host)` key and the `Sighting` built with
+  `.serial(mac)`).
+* **Refusal over fabrication.** Unknown model ids pass through raw
+  (`decode_model`), unknown codec codes are skipped (`decode_codecs`), the
+  feature bitmask is published raw rather than guessed at, and `_sleep-proxy`
+  alone is not called an Apple TV — `src/lib.rs`.
+* **An honest control surface.** A command the agent cannot complete is reported
+  on the retained `paired` readout (`pairing required`, `needs MediaRemote
+  pairing`) instead of silently doing nothing; the HomeKit pairing is not
+  half-written — `src/control.rs`, `src/airplay.rs`.
+* **A press is an event, a level is state.** Retained or falsy presses are
+  ignored; `Volume`/`Mute` are obeyed however they arrive — `handle_control`,
+  `src/control.rs`.
+* **Discovery is not kept; stopping is the retraction.** QoS 0, no retain, a
+  30 s restate, one `say` — `src/lib.rs`, enforced by a test.
+* **One plugin, one process, one restart domain.** The binary is the runner
+  macro; a returned or panicked agent exits the container — `src/bin/apk-appletv.rs`.
+* **The self test leaves nothing.** Own-depth checks open no socket and read the
+  compiled-in `config.ini` — `src/self_test.rs`.
 
 ---
 
