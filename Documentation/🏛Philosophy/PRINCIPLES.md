@@ -8,14 +8,14 @@ The rules this plugin keeps, each pointed at the code that keeps it. Ecosystem r
 
 | Principle | Where the code keeps it |
 |---|---|
-| **One device, many roles, one row.** Eight mDNS services are joined on the hostname into one device with a `roles` column. | `src/lib.rs:74` (`APPLE_SERVICES`), `:251` (`run_browse_agent`, the `devices` map keyed by host) |
+| **One device, many roles, one row.** Eight mDNS services are joined on the hostname into one device with a `roles` column. | `src/lib.rs:85` (`APPLE_SERVICES`), `:262` (`run_browse_agent`, the `devices` map keyed by host) |
 | **Identity is hardware, not a name or an address.** Topics are keyed on the hostname; presence `deviceId` is the MAC first, hostname second, never the IP or the friendly name. | `src/lib.rs` (`let key = sanitize_segment(&host)`; the `Sighting` built with `.serial(mac)`) |
-| **Refusal over fabrication.** Unknown model ids pass through, unknown codec codes are skipped, the `ft` bitmask is published raw, `_sleep-proxy` alone is not an Apple TV. | `src/lib.rs:134` (`decode_model`), `:153` (`decode_codecs`), the `identifying` check in `run_browse_agent` |
-| **An honest control surface.** A command the agent cannot complete is reported on the retained `paired` readout; HomeKit pairing is not half-written. | `src/control.rs:228` (`report`); `src/airplay.rs:179` (`classify`), header |
-| **A press is an event, a level is state.** Retained or falsy presses are ignored; `Volume`/`Mute` are obeyed however they arrive. | `src/control.rs:139` (`handle_control`, `momentary`) |
+| **Refusal over fabrication.** Unknown model ids pass through, unknown codec codes are skipped, the `ft` bitmask is published raw, `_sleep-proxy` alone is not an Apple TV. | `src/lib.rs:145` (`decode_model`), `:164` (`decode_codecs`), the `identifying` check in `run_browse_agent` |
+| **An honest control surface.** A command the agent cannot complete is reported on the retained `paired` readout; HomeKit pairing is not half-written. | `src/control.rs:242` (`report`); `src/airplay.rs:179` (`classify`), header |
+| **A press is an event, a level is state.** Retained or falsy presses are ignored; `Volume`/`Mute` are obeyed however they arrive. | `src/control.rs:153` (`handle_control`, `momentary`) |
 | **Un-mute returns to a level it knows, never to one it guesses.** The last `Volume` per device is remembered; un-mute with none known sends nothing. | `src/airplay.rs:65` (`mute_level`), `Receiver::muted`; `src/control.rs` (`Endpoint.level`) |
-| **One discovery, two readers, no wait.** The browse agent hands each address to the control agent in-process; the unkept `addresses` topic is the fallback. | `src/lib.rs:241` (`remember_address`), `address_of`; `src/control.rs` (`handle_control`) |
-| **Discovery is not kept; stopping is the retraction.** One `say` (QoS 0, no retain), a 30 s restate; enforced by a test that reads the source. | `src/lib.rs:95` (`say`), `:89` (`RESTATE`); test `nothing_this_agent_publishes_is_kept` |
+| **One discovery, two readers, no wait.** The browse agent hands each address to the control agent in-process; the unkept `addresses` topic is the fallback. | `src/lib.rs:252` (`remember_address`), `address_of`; `src/control.rs` (`handle_control`) |
+| **Discovery is not kept; stopping is the retraction.** One `say` (QoS 0, no retain), a 30 s restate; enforced by a test that reads the source. | `src/lib.rs:106` (`say`), `:100` (`RESTATE`); test `nothing_this_agent_publishes_is_kept` |
 | **One plugin, one process, one restart domain.** Browse and control are one binary so there is one publisher per tree; a returned or panicked agent exits the container. | `src/bin/apk-appletv.rs`; the runner (`DISCOVERY.Engine/SRC/RUNNER`) |
 
 ## Where the code falls short

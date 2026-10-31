@@ -67,7 +67,18 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 use apkaudio_contracts::device_publish::Sighting;
 use apkaudio_contracts::presence;
-use apkaudio_contracts::topics::sanitize_segment;
+use apkaudio_contracts::topics::{self, sanitize_segment};
+
+/// `APK.audio/System/Protocols/appletv/Device` — the root every device row
+/// lives under, and the one the console's commands arrive beneath.
+///
+/// **Derived, never typed** (RP-07): `topics::protocols` owns the
+/// `System/Protocols/{proto}/{...path}` shape. The scan, the alias cleanup and
+/// the control loop (`control.rs`) all take it from here.
+pub fn device_root() -> String {
+    topics::protocols("appletv", &["Device"])
+        .expect("`appletv` and `Device` are plain segments the contract cannot refuse")
+}
 
 /// Services an Apple TV (or other AirPlay receiver) advertises, with the short
 /// role label used in the `roles` column.
@@ -418,7 +429,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         // arrival register is keyed on: the one identity that does not change
         // while the device is being discovered.
         let key = sanitize_segment(&host);
-        let prefix = format!("APK.audio/System/Protocols/appletv/Device/{key}");
+        let prefix = format!("{}/{key}", device_root());
         if let Some(first) = d.addresses.iter().next() {
             remember_address(&key, first);
         }
@@ -475,7 +486,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             if stale == key || !cleared.insert(stale.clone()) {
                 continue;
             }
-            let stale_prefix = format!("APK.audio/System/Protocols/appletv/Device/{stale}");
+            let stale_prefix = format!("{}/{stale}", device_root());
             println!("   🧹 [APPLETV] dropping the row {name} used to be filed under: {stale}");
             published.retain(|topic, _| !topic.starts_with(&stale_prefix));
         }
@@ -560,6 +571,13 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 
 #[cfg(test)]
 mod tests {
+
+    /// The one spelling of the device root, pinned to what the console and
+    /// the device panels read.
+    #[test]
+    fn device_root_is_the_contract_protocols_tree() {
+        assert_eq!(super::device_root(), "APK.audio/System/Protocols/appletv/Device");
+    }
     use super::*;
 
     #[test]

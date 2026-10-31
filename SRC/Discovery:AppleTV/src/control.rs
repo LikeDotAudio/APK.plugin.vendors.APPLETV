@@ -24,8 +24,16 @@ use std::time::Duration;
 
 use crate::airplay::{Outcome, Receiver};
 
-const DEVICE_FILTER: &str = "APK.audio/System/Protocols/appletv/Device/#";
-const TOPIC_ROOT: &str = "APK.audio/System/Protocols/appletv/Device/";
+/// `…/Protocols/appletv/Device/#` — every command under every device row.
+fn device_filter() -> String {
+    format!("{}/#", crate::device_root())
+}
+
+/// `…/Protocols/appletv/Device/` — stripped off a command topic to leave
+/// `<device>/<verb>`.
+fn topic_root() -> String {
+    format!("{}/", crate::device_root())
+}
 
 #[derive(Clone, Debug, Default)]
 struct Endpoint {
@@ -44,14 +52,16 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
     }
     let (client, mut connection) = rumqttc::Client::new(opts, 64);
 
-    if let Err(e) = client.subscribe(DEVICE_FILTER, rumqttc::QoS::AtLeastOnce) {
+    let filter = device_filter();
+    let root = topic_root();
+    if let Err(e) = client.subscribe(filter.as_str(), rumqttc::QoS::AtLeastOnce) {
         eprintln!("❌ [ATV-CTL] could not subscribe: {e}");
         return;
     }
 
     let book: Arc<Mutex<HashMap<String, Endpoint>>> = Arc::new(Mutex::new(HashMap::new()));
 
-    println!("🚀 [ATV-CTL] listening for console commands on {DEVICE_FILTER}");
+    println!("🚀 [ATV-CTL] listening for console commands on {filter}");
 
     // Paced: an unpaced refusal here reconnects inside the same
     // millisecond. See apkaudio_contracts::broker_backoff.
@@ -68,7 +78,7 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
         let rumqttc::Event::Incoming(rumqttc::Packet::Publish(publish)) = event else {
             continue;
         };
-        let Some(rest) = publish.topic.strip_prefix(TOPIC_ROOT) else {
+        let Some(rest) = publish.topic.strip_prefix(root.as_str()) else {
             continue;
         };
         let payload = String::from_utf8_lossy(&publish.payload).to_string();
@@ -230,7 +240,7 @@ fn handle_control(
 /// must be told the device needs pairing without having to press a button to
 /// find out.
 fn report(client: &rumqttc::Client, device: &str, state: &str) {
-    let topic = format!("{TOPIC_ROOT}{device}/paired");
+    let topic = format!("{}{device}/paired", topic_root());
     let _ = client.publish(topic, rumqttc::QoS::AtLeastOnce, true, state.as_bytes());
 }
 
