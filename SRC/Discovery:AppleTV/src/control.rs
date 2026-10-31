@@ -20,7 +20,6 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crate::airplay::{Outcome, Receiver};
 
@@ -45,12 +44,14 @@ struct Endpoint {
 
 /// Blocking control loop — run this on a dedicated thread.
 pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
-    let mut opts = rumqttc::MqttOptions::new("apkaudio-appletv-control", mqtt_host, mqtt_port);
-    opts.set_keep_alive(Duration::from_secs(30));
-    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        opts.set_credentials(username, password);
-    }
-    let (client, mut connection) = rumqttc::Client::new(opts, 64);
+    // The runner's session: client id unique per node and process (the fixed
+    // `apkaudio-appletv-control` had two `vendors` nodes on one broker evicting
+    // each other), credentials, keep-alive. Read here rather than drained,
+    // because this agent acts on what arrives.
+    let (client, mut connection) = apk_plugin_runner::session::Session::new("appletv", "control")
+        .to(mqtt_host, mqtt_port)
+        .capacity(64)
+        .connect();
 
     let filter = device_filter();
     let root = topic_root();
@@ -72,7 +73,7 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
         // round; a command handler that never returns is a stall.
         apk_plugin_runner::tick();
         let Some(event) = apkaudio_contracts::broker_backoff::step(
-            "appletv-control", &mut backoff, event, |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_))) else {
+            "appletv:control", &mut backoff, event, apk_plugin_runner::session::is_refusal) else {
             continue;
         };
         let rumqttc::Event::Incoming(rumqttc::Packet::Publish(publish)) = event else {
@@ -116,13 +117,13 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
     }
 }
 
-struct Value {
+pub(crate) struct Value {
     number: Option<f64>,
     truthy: bool,
 }
 
 impl Value {
-    fn parse(payload: &str) -> Self {
+    pub(crate) fn parse(payload: &str) -> Self {
         let raw = extract_value(payload).unwrap_or_else(|| payload.trim().to_string());
         let number = raw.parse::<f64>().ok();
         let truthy = match &number {
@@ -150,6 +151,59 @@ fn extract_value(payload: &str) -> Option<String> {
     Some(rest[..end].trim().to_string())
 }
 
+/// What one `Control/<Verb>` write asks of the receiver — decided without a
+/// network, so the panel's writes can be held to it by a test.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Plan {
+    /// A press that is retained or not truthy: not a press (see below).
+    Ignore,
+    /// A text field (`PairPin`): kept until the press that uses it. Nothing
+    /// uses it yet — completing a HomeKit pairing is not implemented (see
+    /// [`crate::airplay`]) — so it is held, never sent.
+    Hold,
+    Volume(f32),
+    Mute(bool),
+    Rate(f32),
+    Stop,
+    /// Ask the device where it stands (the pairing buttons).
+    Status,
+    /// A real console key AirPlay's HTTP surface has nowhere to send.
+    NeedsMediaRemote,
+    /// No AirPlay command at all.
+    Unknown,
+}
+
+pub(crate) fn plan(verb: &str, value: &Value, retained: bool) -> Plan {
+    if verb == "PairPin" {
+        return Plan::Hold;
+    }
+    // Same rule as the Cast bridge: a level is state and is obeyed however it
+    // arrives; a press is obeyed only when it is a live, truthy press, so a
+    // retained payload cannot replay it at every reconnect.
+    let momentary = !matches!(verb, "Volume" | "Mute");
+    if momentary && (retained || !value.truthy) {
+        return Plan::Ignore;
+    }
+    match verb {
+        "Volume" => value.number.map(|v| Plan::Volume(((v / 100.0) as f32).clamp(0.0, 1.0))).unwrap_or(Plan::Ignore),
+        "Mute" => Plan::Mute(value.truthy),
+        "Play" => Plan::Rate(1.0),
+        "Pause" => Plan::Rate(0.0),
+        "Stop" => Plan::Stop,
+        // The pairing buttons reach the device only to ask it where it stands.
+        // Completing a HomeKit pairing is not implemented — see `airplay` — and
+        // a BEGIN that pretended otherwise would be worse than one that reports
+        // the truth to the readout below.
+        "PairBegin" | "PairFinish" => Plan::Status,
+        // Deliberately not mapped: AirPlay's HTTP surface has no queue or
+        // directional keys. Those live behind the MediaRemote channel, which is
+        // inside the pairing this agent does not yet complete. Saying so beats
+        // sending a request that would 404.
+        "Next" | "Previous" | "Menu" | "Home" | "Select" | "Up" | "Down" | "Left" | "Right" => Plan::NeedsMediaRemote,
+        _ => Plan::Unknown,
+    }
+}
+
 fn handle_control(
     client: &rumqttc::Client,
     device: &str,
@@ -158,60 +212,45 @@ fn handle_control(
     retained: bool,
     book: &Arc<Mutex<HashMap<String, Endpoint>>>,
 ) {
-    // Same rule as the Cast bridge: a level is state and is obeyed however it
-    // arrives; a press is obeyed only when it is a live, truthy press, so a
-    // retained payload cannot replay it at every reconnect.
-    let momentary = !matches!(verb, "Volume" | "Mute");
-    if momentary && (retained || !value.truthy) {
-        return;
-    }
+    let plan = plan(verb, value, retained);
 
     let (address, remembered) = {
         let mut b = book.lock().unwrap_or_else(|e| e.into_inner());
         let entry = b.entry(device.to_string()).or_default();
         // Remembered before the address check: a retained fader that lands
         // before discovery has found the device is still the level to restore.
-        if verb == "Volume" {
-            if let Some(v) = value.number {
-                entry.level = Some(((v / 100.0) as f32).clamp(0.0, 1.0));
-            }
+        if let Plan::Volume(level) = plan {
+            entry.level = Some(level);
         }
         // The browse agent's own resolution first (same process, no wait for
         // the 30 s restate); the address learned off the bus second.
         (crate::address_of(device).or(Some(entry.address.clone())), entry.level)
     };
+    match plan {
+        Plan::Ignore | Plan::Hold => return,
+        Plan::NeedsMediaRemote => {
+            report(client, device, "needs MediaRemote pairing");
+            return;
+        }
+        Plan::Unknown => {
+            println!("⚠️  [ATV-CTL] {device}: no AirPlay command for '{verb}'");
+            return;
+        }
+        _ => {}
+    }
     let Some(address) = address.filter(|a| !a.is_empty()) else {
         println!("⚠️  [ATV-CTL] {device} has no address yet — {verb} dropped");
         return;
     };
     let receiver = Receiver::new(address, crate::airplay::AIRPLAY_PORT);
 
-    let outcome = match verb {
-        "Volume" => value
-            .number
-            .map(|v| receiver.volume((v / 100.0) as f32))
-            .unwrap_or(Ok(Outcome::Done)),
-        "Mute" => receiver.muted(value.truthy, remembered),
-        "Play" => receiver.rate(1.0),
-        "Pause" => receiver.rate(0.0),
-        "Stop" => receiver.stop(),
-        // The pairing buttons reach the device only to ask it where it stands.
-        // Completing a HomeKit pairing is not implemented — see `airplay` — and
-        // a BEGIN that pretended otherwise would be worse than one that reports
-        // the truth to the readout below.
-        "PairBegin" | "PairFinish" => receiver.status(),
-        // Deliberately not mapped: AirPlay's HTTP surface has no queue or
-        // directional keys. Those live behind the MediaRemote channel, which is
-        // inside the pairing this agent does not yet complete. Saying so beats
-        // sending a request that would 404.
-        "Next" | "Previous" | "Menu" | "Home" | "Select" | "Up" | "Down" | "Left" | "Right" => {
-            report(client, device, "needs MediaRemote pairing");
-            return;
-        }
-        other => {
-            println!("⚠️  [ATV-CTL] {device}: no AirPlay command for '{other}'");
-            return;
-        }
+    let outcome = match plan {
+        Plan::Volume(level) => receiver.volume(level),
+        Plan::Mute(muted) => receiver.muted(muted, remembered),
+        Plan::Rate(rate) => receiver.rate(rate),
+        Plan::Stop => receiver.stop(),
+        Plan::Status => receiver.status(),
+        Plan::Ignore | Plan::Hold | Plan::NeedsMediaRemote | Plan::Unknown => return,
     };
 
     match outcome {
@@ -240,8 +279,14 @@ fn handle_control(
 /// must be told the device needs pairing without having to press a button to
 /// find out.
 fn report(client: &rumqttc::Client, device: &str, state: &str) {
-    let topic = format!("{}{device}/paired", topic_root());
-    let _ = client.publish(topic, rumqttc::QoS::AtLeastOnce, true, state.as_bytes());
+    // Built by the contract: `device` is one segment off a topic this agent
+    // subscribed to, so a refusal is a topic it never heard — said, not sent.
+    match apkaudio_contracts::topics::protocols("appletv", &["Device", device, "paired"]) {
+        Ok(topic) => {
+            let _ = client.publish(topic, rumqttc::QoS::AtLeastOnce, true, state.as_bytes());
+        }
+        Err(e) => eprintln!("⚠️  [ATV-CTL] {device}: no `paired` topic — {e}"),
+    }
 }
 
 #[cfg(test)]
@@ -259,16 +304,53 @@ mod tests {
 
     #[test]
     fn a_key_that_needs_pairing_is_named_rather_than_sent() {
-        // These are real buttons on the authored console, and AirPlay's HTTP
-        // surface genuinely has nowhere to send them. Firing a request that
-        // would 404 tells the operator nothing; the readout tells them what is
-        // actually in the way.
+        // Real buttons on the authored console, which AirPlay's HTTP surface
+        // genuinely has nowhere to send: the readout names what is in the way.
+        let press = Value::parse(r#"{"value":true}"#);
         for verb in ["Next", "Previous", "Menu", "Home", "Select", "Up", "Down", "Left", "Right"] {
-            assert!(
-                matches!(verb, "Next" | "Previous" | "Menu" | "Home" | "Select"
-                              | "Up" | "Down" | "Left" | "Right"),
-                "{verb} must stay on the MediaRemote list until pairing lands",
-            );
+            assert_eq!(plan(verb, &press, false), Plan::NeedsMediaRemote, "{verb}");
+        }
+    }
+
+    #[test]
+    fn a_retained_or_released_press_is_not_a_press_but_a_level_is_a_level() {
+        assert_eq!(plan("Play", &Value::parse(r#"{"value":true}"#), true), Plan::Ignore);
+        assert_eq!(plan("Play", &Value::parse(r#"{"value":false}"#), false), Plan::Ignore);
+        assert_eq!(plan("Play", &Value::parse("on"), false), Plan::Rate(1.0));
+        assert_eq!(plan("Volume", &Value::parse(r#"{"value":70}"#), true), Plan::Volume(0.7));
+        assert_eq!(plan("Volume", &Value::parse("250"), false), Plan::Volume(1.0), "clamped to unit");
+        assert_eq!(plan("Mute", &Value::parse("0"), true), Plan::Mute(false));
+    }
+
+    /// THE PANEL CONTRACT (audit 2026-10-30): every `device_control` the
+    /// shipped console (`gui/appletv/appletv.json`) writes, in the form its
+    /// widget writes it (a fader a number, a button a press, a text input
+    /// text, each in the browser's `{"value": …}` envelope), is a write this
+    /// agent understands — none falls through to "no AirPlay command".
+    #[test]
+    fn every_write_the_panel_can_emit_is_understood() {
+        let panel = include_str!("../gui/appletv/appletv.json");
+        let mut controls: Vec<(String, String)> = Vec::new();
+        // (widget type, verb): the nearest `"type"` before each `"device_control"`.
+        for (at, _) in panel.match_indices("\"device_control\"") {
+            let rest = panel[at + 16..].trim_start().strip_prefix(':').unwrap().trim_start();
+            let rest = rest.strip_prefix('"').unwrap();
+            let verb = rest[..rest.find('"').unwrap()].to_string();
+            let before = &panel[..at];
+            let t = before.rfind("\"type\"").expect("a widget has a type");
+            let ty = before[t + 6..].trim_start().strip_prefix(':').unwrap().trim_start().strip_prefix('"').unwrap();
+            controls.push((ty[..ty.find('"').unwrap()].to_string(), verb));
+        }
+        assert!(controls.len() >= 10, "{controls:?}");
+        for (widget, verb) in &controls {
+            let write = match widget.as_str() {
+                "_CustomFader" | "_Fader" | "_Knob" => r#"{"value":55}"#,
+                "_TextInput" => r#"{"value":"1234"}"#,
+                _ => r#"{"value":true}"#,
+            };
+            let planned = plan(verb, &Value::parse(write), false);
+            assert_ne!(planned, Plan::Unknown, "the panel's {widget} writes `{verb}`, which nothing obeys");
+            assert_ne!(planned, Plan::Ignore, "the panel's {widget} `{verb}` press is never acted on");
         }
     }
 }

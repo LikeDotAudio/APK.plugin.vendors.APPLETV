@@ -18,7 +18,7 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 
 | File | Role |
 |---|---|
-| `src/lib.rs` | `run_browse_agent`: one mDNS browse per `APPLE_SERVICES` entry, events joined by hostname into `DnssdHost`-style records, TXT merged (`_raop` wins), decoded (`decode_model`, `decode_codecs`, `decode_metadata`), published through `say`, restated every `RESTATE`; presence through `apk_plugin_runner::presence`; each address handed to control (`remember_address`); `device_root()` builds the `…/Protocols/appletv/Device` root through `topics::protocols`, the one spelling scan and control share. |
+| `src/lib.rs` | `run_browse_agent`: one mDNS browse per `APPLE_SERVICES` entry, events joined by hostname into `DnssdHost`-style records, TXT merged (`_raop` wins), decoded (`decode_model`, `decode_codecs`, `decode_metadata`), published through the runner's `unkept::say` on its `Session`, restated every `RESTATE` (`unkept::restate`); presence through `apk_plugin_runner::presence`; each address handed to control (`remember_address`); `device_root()` / `device_prefix(key)` build `…/Protocols/appletv/Device[/key]` through `topics::protocols`, the one spelling scan and control share. `control.rs`: `plan(verb, value, retained)` decides each `Control/<Verb>` write without a network (held to the panel by a test), `handle_control` carries it out; the `paired` readout topic is `topics::protocols("appletv", ["Device", dev, "paired"])`. |
 | `src/control.rs` | `run_control_agent`: subscribes `…/Device/#`, keeps an address/level book, parses the console envelope (`Value::parse`), maps verbs to AirPlay calls (`handle_control`), retains the outcome (`report`). |
 | `src/airplay.rs` | `Receiver`: blocking HTTP/1.1 to port 7000 — `rate`, `stop`, `scrub`, `volume`, `muted`, `status`; `classify` turns the status line into `Done` / `PairingRequired` / `Refused` / `NoLevelToRestore`. |
 | `src/self_test.rs` | Own-depth checks: self-test topics build, `config.ini` names the module. |
@@ -36,4 +36,4 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 
 ## Tests
 
-`cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-appletv` — 17 tests. Checked 2026-10-30: 17 passed.
+`cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-appletv` — 21 tests. Checked 2026-10-30: 21 passed.

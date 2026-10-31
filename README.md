@@ -41,7 +41,7 @@ resolved (airplay, airplay-audio, homekit, homekit-hap, media-remote):
 
 | Topic | Kept? | Written by |
 |---|---|---|
-| `APK.audio/System/Protocols/appletv/Device/{host}/{field}` — `device`, `model`, `model_id`, `os_version`, `airplay_version`, `roles`, `audio_codecs`, `metadata`, `features_raw`, `addresses`, `mac`, `vendor`, `status`, `last_online`, `online_since` | **no** — QoS 0, retain clear, restated every 30 s | browse agent (`say`) |
+| `APK.audio/System/Protocols/appletv/Device/{host}/{field}` — `device`, `model`, `model_id`, `os_version`, `airplay_version`, `roles`, `audio_codecs`, `metadata`, `features_raw`, `addresses`, `mac`, `vendor`, `status`, `last_online`, `online_since` | **no** — QoS 0, retain clear, restated every 30 s | browse agent (`unkept::say`) |
 | `APK.audio/System/Protocols/appletv/Device/{host}/paired` — `yes` / `pairing required` / `refused (<code>)` / `unreachable` / `needs MediaRemote pairing` | retained, QoS 1 | control agent (`report`) |
 | `APK.audio/Discovery/appletv/{deviceId}` presence document, and `presence_topic` + identity leaves beside the device | retained | `apk_plugin_runner::presence` |
 | `APK.audio/System/Protocols/appletv/config`, `/status`, `/host`, `incoming/api`, `incoming/state`, `incoming/telemetry`, `outgoing/selftest` | as the runner sets them | `apk-plugin-runner` |
@@ -114,8 +114,11 @@ Presence (`Discovery/appletv/{id}`) and the `config.ini` publication stay
 retained: both belong to `apk-plugin-runner`, are shared with every plugin, and
 presence is what says a device has *gone* rather than merely gone quiet.
 
-The test `nothing_this_agent_publishes_is_kept` (`src/lib.rs`) enforces this at
-the source — one publish call in `lib.rs`, and it is `say`.
+Every publish is the runner's `apk_plugin_runner::unkept::say` / `restate`;
+the test `nothing_this_agent_publishes_is_kept` (`src/lib.rs`) holds that
+`lib.rs` makes no publish call of its own and names no QoS. Both agents'
+broker sessions are the runner's `Session` (client ids unique per node and
+process), and every row topic is built by `topics::protocols`.
 
 The pairing state in `control.rs` (`{device}/paired`) is **not** covered and stays retained: it is control state, not a discovery announcement, and a console opened an hour from now must be told the device needs pairing without pressing a button to find out.
 
@@ -158,7 +161,7 @@ Normally it starts with the other plugins, by node role — see
 The self test (`src/self_test.rs`, module `appletv`) checks, without a socket:
 the self-test topics build, `config.ini` still names the module, `AppleTV14,1`
 decodes to a name, an unknown model passes through, and the `cn`/`md` lists
-decode. Last checked 2026-10-30: `cargo test -p apkaudio-appletv` — 17 passed.
+decode. Last checked 2026-10-30: `cargo test -p apkaudio-appletv` — 21 passed (incl. `every_write_the_panel_can_emit_is_understood`).
 
 ## Philosophy
 
@@ -184,7 +187,7 @@ What this code actually does, and where it does it.
   ignored; `Volume`/`Mute` are obeyed however they arrive — `handle_control`,
   `src/control.rs`.
 * **Discovery is not kept; stopping is the retraction.** QoS 0, no retain, a
-  30 s restate, one `say` — `src/lib.rs`, enforced by a test.
+  30 s restate, the runner's `unkept::say` — `src/lib.rs`, enforced by a test.
 * **One plugin, one process, one restart domain.** The binary is the runner
   macro; a returned or panicked agent exits the container — `src/bin/apk-appletv.rs`.
 * **The self test leaves nothing.** Own-depth checks open no socket and read the

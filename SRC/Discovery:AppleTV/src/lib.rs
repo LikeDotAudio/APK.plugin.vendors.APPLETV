@@ -99,19 +99,17 @@ const APPLE_SERVICES: [(&str, &str); 8] = [
 /// value — between mDNS events it is the only reason a device is on the bus.
 const RESTATE: Duration = Duration::from_secs(30);
 
-/// Every publish this agent makes: at most once, never retained, never stored.
-///
-/// The one combination MQTT offers that the broker neither stores on the topic,
-/// nor queues for an absent subscriber, nor writes to its persistence file.
-fn say(mqtt_client: &rumqttc::Client, topic: impl Into<String>, payload: impl Into<Vec<u8>>) {
-    let _ = mqtt_client.publish(topic.into(), rumqttc::QoS::AtMostOnce, false, payload.into());
-}
+// Every publish this agent makes is the runner's `unkept::say` — at most once,
+// never retained, never stored: the one combination MQTT offers that the broker
+// neither stores on the topic, nor queues for an absent subscriber, nor writes
+// to its persistence file — and `unkept::restate` says every known field again
+// from values in hand. One copy of that policy (audit 2026-10-30).
+use apk_plugin_runner::unkept::{restate, say};
 
-/// Say every known field again, from values already in hand.
-fn restate(mqtt_client: &rumqttc::Client, published: &HashMap<String, String>) {
-    for (topic, value) in published {
-        say(mqtt_client, topic.clone(), value.clone().into_bytes());
-    }
+/// `…/Protocols/appletv/Device/{key}` — one device row, built by the contract.
+/// `key` is a `sanitize_segment` output, which the contract always accepts.
+fn device_prefix(key: &str) -> String {
+    topics::protocols("appletv", &["Device", key]).expect("a sanitised segment is a legal topic level")
 }
 
 const DEVICE_KEYS: [&str; 15] = [
@@ -260,21 +258,14 @@ pub(crate) fn address_of(device: &str) -> Option<String> {
 
 /// Blocking browse loop — run on a dedicated thread.
 pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
-    let mut opts = rumqttc::MqttOptions::new("apkaudio-appletv", mqtt_host, mqtt_port);
-    opts.set_keep_alive(Duration::from_secs(30));
-    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        opts.set_credentials(username, password);
-    }
-    let (mqtt_client, mut connection) = rumqttc::Client::new(opts, 32);
+    // The runner's session: client id unique per node and process (the fixed
+    // `apkaudio-appletv` had two `vendors` nodes on one broker evicting each
+    // other), credentials, keep-alive, backoff-paced drain.
+    let mqtt_client = apk_plugin_runner::session::Session::new("appletv", "browse")
+        .to(mqtt_host, mqtt_port)
+        .capacity(32)
+        .spawn_drained();
     let vendors = apkaudio_maclookup::MacVendors::start();
-    std::thread::spawn(move || {
-        apkaudio_contracts::broker_backoff::drain(
-            "appletv",
-            connection.iter(),
-            |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
-            |_| {},
-        );
-    });
 
     let mdns = match ServiceDaemon::new() {
         Ok(d) => d,
@@ -429,7 +420,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         // arrival register is keyed on: the one identity that does not change
         // while the device is being discovered.
         let key = sanitize_segment(&host);
-        let prefix = format!("{}/{key}", device_root());
+        let prefix = device_prefix(&key);
         if let Some(first) = d.addresses.iter().next() {
             remember_address(&key, first);
         }
@@ -486,7 +477,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             if stale == key || !cleared.insert(stale.clone()) {
                 continue;
             }
-            let stale_prefix = format!("{}/{stale}", device_root());
+            let stale_prefix = format!("{}/", device_prefix(&stale));
             println!("   🧹 [APPLETV] dropping the row {name} used to be filed under: {stale}");
             published.retain(|topic, _| !topic.starts_with(&stale_prefix));
         }
@@ -589,7 +580,7 @@ mod tests {
 
     /// The unkept policy, enforced rather than merely documented.
     ///
-    /// Every publish in this agent goes through `say`, the single place the QoS
+    /// Every publish in this agent goes through the runner's `unkept::say`, the single place the QoS
     /// and retain flags are chosen. Most other agents in this tree publish
     /// retained at QoS 1, so reaching for the client directly is the natural
     /// thing for a later edit to do — and one such call would put a device announcement
@@ -603,21 +594,20 @@ mod tests {
     fn nothing_this_agent_publishes_is_kept() {
         let source = include_str!("lib.rs");
         let call = format!(".{}(", "publish");
-        assert_eq!(
-            source.matches(&call).count(),
-            1,
-            "every publish must go through say(); found a direct client call"
-        );
-
-        let unkept = format!("QoS::At{}Once, false", "Most");
-        assert!(source.contains(&unkept), "say() must publish QoS 0, not retained");
-
-        for kept in [format!("At{}Once", "Least"), format!("Exactly{}", "Once")] {
-            assert!(
-                !source.contains(&kept),
-                "{kept} would queue this agent's messages for absent subscribers"
-            );
+        assert_eq!(source.matches(&call).count(), 0, "every publish must go through unkept::say; found a direct client call");
+        assert!(source.contains(&format!("use apk_plugin_runner::{}::{{restate, say}};", "unkept")));
+        for kept in [format!("At{}Once", "Least"), format!("Exactly{}", "Once"), format!("At{}Once", "Most")] {
+            assert!(!source.contains(&kept), "{kept}: this crate chooses no QoS of its own");
         }
+    }
+
+    /// A row's prefix is the contract's Protocols family, under `device_root`.
+    #[test]
+    fn a_device_prefix_is_built_by_the_contract() {
+        let p = super::device_prefix("Living_Room_local");
+        assert_eq!(p, "APK.audio/System/Protocols/appletv/Device/Living_Room_local");
+        assert!(p.starts_with(&super::device_root()));
+        assert!(matches!(topics::parse(&format!("{p}/model")), topics::ParsedTopic::Protocols { .. }));
     }
 
     #[test]

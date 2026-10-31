@@ -10,7 +10,7 @@ How it is built, tested and shipped, and where it lands.
 
 ## Test
 
-By hand, before a push — nothing runs it automatically:
+By hand, before a push, and by `.github/workflows/ci.yml` (`plugin-ci.yml@sdk-v0.5`):
 
 ```sh
 cd PODS/POD.THICK/DISCOVERY.Engine/SRC
@@ -28,6 +28,19 @@ cargo test -p apkaudio-appletv
 
 ## Not automated
 
-- The monorepo CI builds and tests nothing here (`.github/workflows/ci.yml` only deploys the website).
+- The monorepo root CI builds and tests nothing here (deliberately); this repo's own `ci.yml` calls `plugin-ci.yml@sdk-v0.5` (standalone CI of the new `Session`/`plugin-volumes.yml` needs the next SDK tag).
 - No registry: the image is built on each bench.
 - Control against a real receiver is checked by hand; a current tvOS answers `pairing required`.
+
+## Delivered from the 2026-10-30 audit
+
+Part of the shared plugin image (`apk-plugins:local`, container `Plugin-APPLETV`).
+
+- **Unique per-node client ids** — the fixed `apkaudio-appletv` (`src/lib.rs`) and `apkaudio-appletv-control` (`src/control.rs`) are the runner's `Session::new("appletv", "browse").spawn_drained()` and `Session::new("appletv", "control").connect()` — id `apk-appletv-<role>-<node>-<pid>-<nonce>`, credentials and keep-alive from the runner; the control loop keeps its own paced `broker_backoff::step` (with `session::is_refusal`) so the watchdog ticks per event. Standalone build needs the next SDK tag (publishing tags = needs owner).
+- **Topics from `apkaudio_contracts`** — the row prefix is `device_prefix(key)` = `topics::protocols("appletv", ["Device", key])` (scan and alias cleanup), the `paired` readout `topics::protocols("appletv", ["Device", dev, "paired"])`, the filter/strip root `device_root()`; no hand-concatenated prefix is left. Test `a_device_prefix_is_built_by_the_contract`.
+- **`say`/`restate` from the runner** — local copies deleted; `apk_plugin_runner::unkept::{say, restate}`. `nothing_this_agent_publishes_is_kept` now holds that `lib.rs` publishes only through them.
+- **Panel ↔ control contract test** — `control::plan` (pure) decides every write; `every_write_the_panel_can_emit_is_understood` reads `gui/appletv/appletv.json`, emits each `device_control` in its widget's form (fader number, button press, text input) and asserts none is unknown or dropped. It found `PairPin` falling through to "no AirPlay command"; it is now held (`Plan::Hold`) until pairing lands. Also `a_retained_or_released_press_is_not_a_press_but_a_level_is_a_level`; the tautological MediaRemote test now asserts `plan`.
+- **CI pinned** — `ci.yml` → `plugin-ci.yml@sdk-v0.5`.
+- **Compose volumes** — `include: ../../../DISCOVERY.Engine/Docker/plugin-volumes.yml` replaces the copied block (`docker compose config` byte-identical); the relative `extends` is Kept by design (house plugin pattern, PRINCIPLES.md).
+
+Verified: `cargo test -p apkaudio-appletv` 21 passed (was 17), no warnings.
