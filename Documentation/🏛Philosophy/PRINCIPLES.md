@@ -1,6 +1,6 @@
 # Principles — PLUGIN.APPLETV
 
-The rules this plugin keeps, each pointed at the code that keeps it. Ecosystem rules (identity is serial/MAC never IP, unreachable is dead, no hard-coded discovery lists) live in the monorepo's root `Documentation/🏛Philosophy/` and are cited, not copied. The repo [README](../../README.md#philosophy) has the short list. Paths below are under `SRC/Discovery:AppleTV/`.
+The rules this plugin keeps, each pointed at the code that keeps it. Ecosystem rules (identity is serial/MAC never IP, unreachable is dead, no hard-coded discovery lists) live in the monorepo's root `Documentation/🏛Philosophy/` and are cited, not copied. The repo [README](../../README.md#philosophy) has the short list. Paths below are under `SRC/Discovery.AppleTV/`.
 
 ← [Philosophy](INDEX.md) · [Wiki home](../README.md)
 

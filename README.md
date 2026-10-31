@@ -6,7 +6,7 @@ AppleTV browse and control, one container.
 |---|---|
 | **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it `extends:` the `plugin-host` service in `PODS/POD.THICK/DISCOVERY.Engine/Docker/plugin-base.yml` and runs one binary from the shared `apk-plugins:local` image (target `plugins` of `DISCOVERY.Engine/Docker/Dockerfile`) |
 | **Container** | `Plugin-APPLETV`, compose project `apk-audio`, `network_mode: host` (mDNS needs the LAN) |
-| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.APPLETV.git) — crate `apkaudio-appletv` in `SRC/Discovery:AppleTV`, bin `apk-appletv`; a member of the `DISCOVERY.Engine/SRC` Cargo workspace |
+| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.APPLETV.git) — crate `apkaudio-appletv` in `SRC/Discovery.AppleTV`, bin `apk-appletv`; a member of the `DISCOVERY.Engine/SRC` Cargo workspace |
 | **Profile** | `vendors` |
 | **Talks to** | the broker; mDNS on the LAN (browse only); each receiver's AirPlay HTTP port **7000** when a console sends a command |
 | **Module token** | `appletv` — the `[appletv]` section of `config.ini`, the `{proto}` in `APK.audio/System/Protocols/{proto}/…` |
@@ -122,7 +122,7 @@ process), and every row topic is built by `topics::protocols`.
 
 The pairing state in `control.rs` (`{device}/paired`) is **not** covered and stays retained: it is control state, not a discovery announcement, and a console opened an hour from now must be told the device needs pairing without pressing a button to find out.
 
-## Configuration — `SRC/Discovery:AppleTV/config.ini`
+## Configuration — `SRC/Discovery.AppleTV/config.ini`
 
 Compiled into the binary (`include_str!`); `APK_PLUGIN_CONFIG=<file>` overrides
 it at run time. Published retained at `APK.audio/System/Protocols/appletv/config`.
@@ -140,7 +140,7 @@ default `127.0.0.1`), `MQTT_PORT` (default `1883`), `APK_MQTT_USERNAME`,
 
 ## Console
 
-`SRC/Discovery:AppleTV/gui/manifest.json` declares the `appletv` family (tab
+`SRC/Discovery.AppleTV/gui/manifest.json` declares the `appletv` family (tab
 `8_Apple_TV`, tree `7_Device_Consoles`); its panel template is
 `gui/appletv/appletv.json`. The orchestrator merges every crate's manifest into
 one table, so the family is declared only here. Each Apple TV presents its own panel (PLAN-3413.01): `apk-appletv.rs` names `panels = [appletv]`, so apk-plugin-runner binds the template to every Apple TV under `…/appletv/Device/<host>` (`device_depth: 1`) and keeps it retained at `APK.audio/System/Gui/Panels/appletv-<host>`, emptied when `last_online` says offline or after `panels_expire_after_s` (120 s) of silence. The "Online since" field reads `online_since`.

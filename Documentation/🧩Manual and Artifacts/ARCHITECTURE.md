@@ -1,12 +1,12 @@
 # Architecture — PLUGIN.APPLETV
 
-How to use it and how it works inside. The repo [README](../../README.md) has the topic and verb tables; this page is the map of the code. Paths are under `SRC/Discovery:AppleTV/`.
+How to use it and how it works inside. The repo [README](../../README.md) has the topic and verb tables; this page is the map of the code. Paths are under `SRC/Discovery.AppleTV/`.
 
 ← [Manual and Artifacts](INDEX.md) · [Wiki home](../README.md)
 
 ## Using it
 
-1. Start it on a node with the `vendors` role (DockTor `K8:runner.py up`), or alone: `COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.APPLETV/Docker/docker-compose.yml' up -d`.
+1. Start it on a node with the `vendors` role (DockTor `K8.runner.py up`), or alone: `COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.APPLETV/Docker/docker-compose.yml' up -d`.
 2. Devices appear under `APK.audio/System/Protocols/appletv/Device/<host>/…` within seconds of resolving, restated every 30 s.
 3. Drive one from its console (`gui/appletv/appletv.json`, presented as a device panel): publish to `…/Device/<host>/Control/<Verb>` — `Volume` 0–100, `Mute`, `Play`, `Pause`, `Stop`, `PairBegin`. Read the outcome on `…/Device/<host>/paired`.
 
