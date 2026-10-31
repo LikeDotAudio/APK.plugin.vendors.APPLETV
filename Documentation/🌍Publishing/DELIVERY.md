@@ -32,6 +32,13 @@ cargo test -p apkaudio-appletv
 - No registry: the image is built on each bench.
 - Control against a real receiver is checked by hand; a current tvOS answers `pairing required`.
 
+## Delivered 2026-10-31: portable file names (no `:` `|` or case twins)
+
+- The monorepo now checks out on Windows and macOS: no tracked name holds `<>:"|?*`, a trailing dot or space, a device name or a case-only twin. Colon folders became dot folders (the POD.x convention).
+- Renamed: `SRC/Discovery:AppleTV` → `SRC/Discovery.AppleTV`; `.gitignore` and docs follow, and DISCOVERY.Engine's `SRC/members/PLUGIN.APPLETV` link points at the new folder.
+- Verified: `cargo check -p apkaudio-appletv` in the DISCOVERY.Engine workspace.
+- Reaching a running node needs `up-stack.sh DISCOVERY.Engine` (the image still carries the old names until rebuilt).
+
 ## Delivered from the 2026-10-30 audit
 
 Part of the shared plugin image (`apk-plugins:local`, container `Plugin-APPLETV`).
