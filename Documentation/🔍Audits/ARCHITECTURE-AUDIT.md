@@ -33,3 +33,5 @@ Score key: 3 meets the standard · 2 minor gaps · 1 significant gaps · 0 absen
 4. **No leaf deprecation path.** A renamed leaf would vanish from consoles without a stated transition; no audit item was raised for it.
 
 Findings 4–8 of the 2026-10-30 audit (topic literals, duplicated helpers, fixed client ids, no panel contract test, CI `@main`) are delivered — see [🌍Publishing/DELIVERY.md](../%F0%9F%8C%8DPublishing/DELIVERY.md).
+
+**Needs owner:** repin `apkaudio-maclookup` from `rev = "7ba39dd…"` to `tag = "maclookup-v0.2.0"` once the owner pushes LIB.MAC_LOOKUP and publishes that tag (W03 handoff). Workspace builds already get the new cache and `Mac` through the engine `[patch]`; only a standalone build waits on the tag.
