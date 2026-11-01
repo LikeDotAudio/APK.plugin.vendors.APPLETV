@@ -153,6 +153,10 @@ impl Receiver {
         let mut reader = BufReader::new(stream);
         let mut status_line = String::new();
         reader.read_line(&mut status_line)?;
+        // TRAFFIC (ROAD-3478): the receiver answered this AirPlay request.
+        if !status_line.is_empty() {
+            apk_plugin_runner::loopback::packet_received();
+        }
         // Drain the rest so the receiver sees a complete exchange rather than a
         // reset, which some firmware counts against a session.
         let mut rest = Vec::new();

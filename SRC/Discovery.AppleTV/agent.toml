@@ -1,0 +1,32 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+#
+# WHAT THIS AGENT IS, compiled into apk-appletv by `manifest = "agent.toml"` in
+# src/bin/apk-appletv.rs (apkaudio_contracts::embedded_manifest!, ROAD-3478).
+# Not read at run time: the image carries the binary, not this file.
+
+[agent]
+name = "appletv"
+kind = "vendor"
+title = "Apple TV / AirPlay browser and control"
+status = "live"
+summary = "Browses the AirPlay, HomeKit and Continuity mDNS services into one row per Apple device, and sends AirPlay transport commands to a device on request."
+
+[telemetry]
+# GET /status and GET /telemetry on 127.0.0.1:8193 (host networking, so this
+# is the node's loopback and NODE.BareMetal's supervisor reads it). A PACKET is
+# an mDNS answer about an Apple service — a ServiceFound, ServiceResolved or
+# ServiceRemoved event (lib.rs run_browse_agent) — or an answered AirPlay HTTP
+# request (airplay.rs Receiver::request, a non-empty status line). `running`
+# until the first, `serving` after; `failed` when the mDNS daemon will not start
+# or the control agent cannot subscribe. APK_TELEMETRY_PORT moves it; 0 turns
+# it off.
+port = 8193
+
+[config]
+# Every key of config.ini's [appletv] that code reads — all four by
+# apk-plugin-runner (raise: module_raise; presence_*: presence::settings_from_config;
+# panels_expire_after_s: panels). NOT listed, because nothing reads them:
+# `enabled` and `domain` (the browse uses mdns-sd's own `local.`). The
+# manifest test asserts unread_config_keys == Some(2).
+reads = ["raise", "presence_protocols", "presence_inactive_after_s", "panels_expire_after_s"]

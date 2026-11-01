@@ -271,6 +271,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("❌ [APPLETV] could not start mDNS daemon: {e}");
+            apk_plugin_runner::loopback::fatal(format!("could not start the mDNS daemon: {e}"));
             return;
         }
     };
@@ -344,6 +345,15 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         }
 
         let Some((role, event)) = received else { continue };
+        // TRAFFIC, counted for the loopback telemetry (ROAD-3478): an mDNS
+        // answer about an Apple service — found, resolved or removed. The
+        // daemon's own SearchStarted / SearchStopped are not traffic.
+        if matches!(
+            event,
+            ServiceEvent::ServiceFound(..) | ServiceEvent::ServiceResolved(_) | ServiceEvent::ServiceRemoved(..)
+        ) {
+            apk_plugin_runner::loopback::packet_received();
+        }
 
         let info = match event {
             ServiceEvent::ServiceResolved(info) => info,
@@ -562,6 +572,20 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 
 #[cfg(test)]
 mod tests {
+    /// The manifest the binary compiles in parses, declares the loopback port
+    /// and lists every key of config.ini's [appletv] that code reads
+    /// (ROAD-3478). Two are read by nothing and honestly counted: `enabled`
+    /// and `domain`.
+    #[test]
+    fn the_compiled_in_manifest_parses_and_reads_every_config_key() {
+        let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
+        assert_eq!(manifest.name, "appletv");
+        assert_eq!(manifest.telemetry_port, 8193);
+        let config = apk_plugin_runner::ini_to_json(include_str!("../config.ini"));
+        let keys: Vec<&str> = config["appletv"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(manifest.unread_config_keys(keys), Some(2), "[appletv] keys nothing reads: enabled, domain — and no others");
+    }
+
 
     /// The one spelling of the device root, pinned to what the console and
     /// the device panels read.
