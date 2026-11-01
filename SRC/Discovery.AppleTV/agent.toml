@@ -24,9 +24,10 @@ summary = "Browses the AirPlay, HomeKit and Continuity mDNS services into one ro
 port = 8193
 
 [config]
-# Every key of config.ini's [appletv] that code reads — all four by
-# apk-plugin-runner (raise: module_raise; presence_*: presence::settings_from_config;
-# panels_expire_after_s: panels). NOT listed, because nothing reads them:
-# `enabled` and `domain` (the browse uses mdns-sd's own `local.`). The
-# manifest test asserts unread_config_keys == Some(2).
-reads = ["raise", "presence_protocols", "presence_inactive_after_s", "panels_expire_after_s"]
+# Every key of config.ini's [appletv] that code reads: raise, enabled,
+# presence_* and panels_expire_after_s by apk-plugin-runner (module_raise;
+# module_enabled, ROAD-3478 — `false` idles the process and it reads stub /
+# "disabled in config"; presence::settings_from_config; panels); `domain` by
+# lib.rs browse_domain, the domain every APPLE_SERVICES type is browsed in.
+# The manifest test asserts unread_config_keys == Some(0).
+reads = ["raise", "enabled", "domain", "presence_protocols", "presence_inactive_after_s", "panels_expire_after_s"]

@@ -81,17 +81,41 @@ pub fn device_root() -> String {
 }
 
 /// Services an Apple TV (or other AirPlay receiver) advertises, with the short
-/// role label used in the `roles` column.
+/// role label used in the `roles` column. Wire constants; the DOMAIN they are
+/// browsed in is config.ini's `domain` ([`browse_domain`]).
 const APPLE_SERVICES: [(&str, &str); 8] = [
-    ("_airplay._tcp.local.", "airplay"),
-    ("_raop._tcp.local.", "airplay-audio"),
-    ("_homekit._tcp.local.", "homekit"),
-    ("_hap._tcp.local.", "homekit-hap"),
-    ("_companion-link._tcp.local.", "continuity"),
-    ("_mediaremotetv._tcp.local.", "media-remote"),
-    ("_touch-able._tcp.local.", "remote-legacy"),
-    ("_sleep-proxy._udp.local.", "sleep-proxy"),
+    ("_airplay._tcp", "airplay"),
+    ("_raop._tcp", "airplay-audio"),
+    ("_homekit._tcp", "homekit"),
+    ("_hap._tcp", "homekit-hap"),
+    ("_companion-link._tcp", "continuity"),
+    ("_mediaremotetv._tcp", "media-remote"),
+    ("_touch-able._tcp", "remote-legacy"),
+    ("_sleep-proxy._udp", "sleep-proxy"),
 ];
+
+/// The mDNS domain when config.ini names none — mDNS's own.
+const DEFAULT_DOMAIN: &str = "local.";
+
+/// `domain` in `[appletv]`, fully qualified (trailing dot), or `local.`.
+/// mdns-sd browses only `local.`; any other domain is refused at browse time
+/// and said per service, which is the truth about a domain mDNS cannot reach.
+pub(crate) fn browse_domain_from(config_ini: &str) -> String {
+    let config = apk_plugin_runner::ini_to_json(config_ini);
+    let domain = config
+        .as_object()
+        .and_then(|o| o.iter().find(|(name, _)| name.eq_ignore_ascii_case("appletv")))
+        .and_then(|(_, section)| section.get("domain"))
+        .and_then(|v| v.as_str())
+        .map(|v| v.trim().trim_matches('.'))
+        .filter(|v| !v.is_empty())
+        .map(|v| format!("{v}."));
+    domain.unwrap_or_else(|| DEFAULT_DOMAIN.to_string())
+}
+
+fn browse_domain() -> String {
+    browse_domain_from(include_str!("../config.ini"))
+}
 
 /// How often the whole known picture is restated.
 ///
@@ -277,8 +301,10 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     };
 
     let (tx, rx) = std::sync::mpsc::channel::<(String, ServiceEvent)>();
-    for (stype, role) in APPLE_SERVICES {
-        match mdns.browse(stype) {
+    let domain = browse_domain();
+    for (service, role) in APPLE_SERVICES {
+        let stype = format!("{service}.{domain}");
+        match mdns.browse(&stype) {
             Ok(receiver) => {
                 let tx = tx.clone();
                 let role = role.to_string();
@@ -574,8 +600,8 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 mod tests {
     /// The manifest the binary compiles in parses, declares the loopback port
     /// and lists every key of config.ini's [appletv] that code reads
-    /// (ROAD-3478). Two are read by nothing and honestly counted: `enabled`
-    /// and `domain`.
+    /// (ROAD-3478): `enabled` by apk-plugin-runner (module_enabled), `domain`
+    /// by browse_domain, so none is unread.
     #[test]
     fn the_compiled_in_manifest_parses_and_reads_every_config_key() {
         let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
@@ -583,7 +609,18 @@ mod tests {
         assert_eq!(manifest.telemetry_port, 8193);
         let config = apk_plugin_runner::ini_to_json(include_str!("../config.ini"));
         let keys: Vec<&str> = config["appletv"].as_object().unwrap().keys().map(String::as_str).collect();
-        assert_eq!(manifest.unread_config_keys(keys), Some(2), "[appletv] keys nothing reads: enabled, domain — and no others");
+        assert_eq!(manifest.unread_config_keys(keys), Some(0), "every [appletv] key is read");
+    }
+
+    /// `domain` decides where the services are browsed; the shipped config and
+    /// an absent key both mean mDNS's own `local.`.
+    #[test]
+    fn the_browse_domain_is_read_from_config() {
+        assert_eq!(browse_domain(), "local.");
+        assert_eq!(browse_domain_from("[appletv]\nraise = on-sighting\n"), "local.");
+        assert_eq!(browse_domain_from("[appletv]\ndomain = local\n"), "local.");
+        assert_eq!(browse_domain_from("[AppleTV]\ndomain = lab.example.\n"), "lab.example.");
+        assert_eq!(format!("{}.{}", APPLE_SERVICES[0].0, browse_domain()), "_airplay._tcp.local.");
     }
 
 
