@@ -259,6 +259,7 @@
           "begin": {
             "type": "_HighVisButton",
             "device_control": "PairBegin",
+            "momentary": true,
             "geometry": {
               "width": 90,
               "height": 36,
@@ -322,6 +323,7 @@
           "finish": {
             "type": "_HighVisButton",
             "device_control": "PairFinish",
+            "momentary": true,
             "geometry": {
               "width": 90,
               "height": 36,
@@ -515,6 +517,7 @@
           "previous": {
             "type": "_HighVisButton",
             "device_control": "Previous",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -561,6 +564,7 @@
           "play": {
             "type": "_HighVisButton",
             "device_control": "Play",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -607,6 +611,7 @@
           "pause": {
             "type": "_HighVisButton",
             "device_control": "Pause",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -653,6 +658,7 @@
           "stop": {
             "type": "_HighVisButton",
             "device_control": "Stop",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -699,6 +705,7 @@
           "next": {
             "type": "_HighVisButton",
             "device_control": "Next",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -762,6 +769,7 @@
           "menu": {
             "type": "_HighVisButton",
             "device_control": "Menu",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -808,6 +816,7 @@
           "up": {
             "type": "_HighVisButton",
             "device_control": "Up",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -854,6 +863,7 @@
           "home": {
             "type": "_HighVisButton",
             "device_control": "Home",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -900,6 +910,7 @@
           "left": {
             "type": "_HighVisButton",
             "device_control": "Left",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -946,6 +957,7 @@
           "select": {
             "type": "_HighVisButton",
             "device_control": "Select",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -992,6 +1004,7 @@
           "right": {
             "type": "_HighVisButton",
             "device_control": "Right",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
@@ -1044,6 +1057,7 @@
           "down": {
             "type": "_HighVisButton",
             "device_control": "Down",
+            "momentary": true,
             "geometry": {
               "width": 64,
               "height": 36,
