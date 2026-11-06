@@ -7,6 +7,12 @@
   "appletv": {
     "tab": "8_Apple_TV",
     "tree": "7_Device_Consoles",
-    "device_depth": 1
+    "device_depth": 1,
+    "bim": {
+      "part": "protocol/appletv",
+      "models": {
+        "appletv": "apple/apple-tv"
+      }
+    }
   }
 }
