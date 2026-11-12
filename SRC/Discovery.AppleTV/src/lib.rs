@@ -294,7 +294,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mdns = match ServiceDaemon::new() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("❌ [APPLETV] could not start mDNS daemon: {e}");
+            apk_plugin_runner::elog!(error, "❌ [APPLETV] could not start mDNS daemon: {e}");
             apk_plugin_runner::loopback::fatal(format!("could not start the mDNS daemon: {e}"));
             return;
         }
@@ -316,7 +316,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                     }
                 });
             }
-            Err(e) => eprintln!("   ⚠️  [APPLETV] cannot browse {stype}: {e}"),
+            Err(e) => apk_plugin_runner::elog!(warn, "   ⚠️  [APPLETV] cannot browse {stype}: {e}"),
         }
     }
     drop(tx);

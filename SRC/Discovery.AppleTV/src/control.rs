@@ -56,7 +56,7 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
     let filter = device_filter();
     let root = topic_root();
     if let Err(e) = client.subscribe(filter.as_str(), rumqttc::QoS::AtLeastOnce) {
-        eprintln!("❌ [ATV-CTL] could not subscribe: {e}");
+        apk_plugin_runner::elog!(error, "❌ [ATV-CTL] could not subscribe: {e}");
         apk_plugin_runner::loopback::fatal(format!("control could not subscribe: {e}"));
         return;
     }
@@ -286,7 +286,7 @@ fn report(client: &rumqttc::Client, device: &str, state: &str) {
         Ok(topic) => {
             apk_plugin_runner::loopback::published(client.publish(topic, rumqttc::QoS::AtLeastOnce, true, state.as_bytes()).is_ok());
         }
-        Err(e) => eprintln!("⚠️  [ATV-CTL] {device}: no `paired` topic — {e}"),
+        Err(e) => apk_plugin_runner::elog!(warn, "⚠️  [ATV-CTL] {device}: no `paired` topic — {e}"),
     }
 }
 
