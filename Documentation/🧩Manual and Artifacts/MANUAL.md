@@ -27,7 +27,7 @@ Each receiver has its own panel. The picture shows the first page of the shipped
 
 ![The first page of the Apple TV panel template: identity fields](../%F0%9F%93%B8Shots/panel.png)
 
-*The Touch Panel Builder draws the template. The header says that nothing is sent.*
+*The Touch Panel Builder draws the template. The header says that the panel sends nothing.*
 
 | Panel part | Content |
 |---|---|
