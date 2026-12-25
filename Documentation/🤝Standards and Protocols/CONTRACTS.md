@@ -65,3 +65,11 @@ The binary is built on `apk-plugin-runner` (the `APK.plugin.SDK` repository). Th
 | Device panels, retained | `APK.audio/System/Gui/Panels/appletv-<host>`, from `gui/manifest.json` | `DISCOVERY.Engine/SRC/RUNNER/src/panels.rs:92` |
 
 The control loop subscribes to `APK.audio/System/Protocols/appletv/Device/#`. It reads each row's `addresses` leaf (first entry) and its `Control/<Verb>` leaves (`src/control.rs:52-120`).
+
+## Names in the source that are not contracts
+
+The source holds these names. Each one is not a contract, for the reason given.
+
+| Name | File and line | Why |
+|---|---|---|
+| `APK.audio/System/Protocols/appletv/Device/Living_Room_local` | `SRC/Discovery.AppleTV/src/lib.rs:669` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
